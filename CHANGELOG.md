@@ -2,6 +2,32 @@
 
 All notable changes to the `geg` package are recorded here. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+
+- **`purchase_symmetry(G, threshold=2, tolerance=None, fraction=0.5, *,
+  pixel_tolerance=False, max_crossings=None, samples_per_curve=None,
+  flatness_fraction=0.003)`**, Purchase's (2002) symmetry
+  metric, exported from `geg`. It implements the paper's §5 algorithm:
+  - bends and crosses promotion
+  - axes from the perpendicular bisectors of all node pairs
+  - a reflection-based mirror test within TOLERANCE
+  - THRESHOLD counted in mirrored edges
+  - three node types (real / bend / crossing) weighted P × Q with FRACTION
+  - area-weighted, max-normalised aggregation
+  - one departure: each local symmetry counts once, even when sub-tolerance
+    noise makes it appear on several near-identical axes
+
+  `tolerance` defaults to 0.001 × the node bbox diagonal; set
+  `pixel_tolerance=True` for the paper's absolute units (default 3 px).
+  Crossing nodes created by the internal crosses promotion carry
+  `is_crossing=True`; bend nodes keep `curves_promotion`'s `is_segment=True`.
+
+  Design decisions and departures from the paper are recorded in
+  `ISSUES.md` DQ-4. It is not part of `main.py`'s
+  `compute_metrics` batch. **TVCG-impact: none** (new metric).
+
 ## [0.2.4] — 2026-06-16
 
 ### Changed

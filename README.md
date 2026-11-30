@@ -136,9 +136,21 @@ geometry additionally read the edge `path` attribute.
 | `node_resolution(G)`                | §3.2 eq. 9  | Ratio of the minimum to the maximum pairwise node distance.                 |
 | `node_uniformity(G)`                | §3.2 eq. 10 | Evenness of node placement under grid occupancy.                            |
 | `node_edge_occlusion(G)`            | ext.        | Cubic-soft penalty for edges passing too close to a non-incident node's drawn glyph (shape-aware disk/box). |
+| `purchase_symmetry(G)`              | ext.        | Area-weighted local reflective symmetry (Purchase 2002, §5): mirrored edges about node-pair bisectors, node types weighted by `fraction`. |
 
 `node_edge_occlusion` is a library extension not in the GD 2025 paper;
 it is introduced in a forthcoming publication.
+
+`purchase_symmetry` is also outside the GD 2025 set. It implements the
+symmetry metric of H. C. Purchase, "Metrics for Graph Drawing Aesthetics",
+*Journal of Visual Languages and Computing* 13(5), 2002, §5. Candidate axes
+are the perpendicular bisectors of all node pairs, and two edges are mirrored
+when their reflected end nodes land within `tolerance` of each other.
+Bend and crossing points are promoted to nodes of their own type. The main
+deviation from the paper: `tolerance` defaults to a fraction (0.001) of the
+bounding-box diagonal; `pixel_tolerance=True` restores the paper's absolute
+units (3 px). Cost grows quickly with crossings, so `max_crossings=` can
+skip crossing-heavy drawings.
 
 #### Selected signatures
 
@@ -154,6 +166,9 @@ neighbourhood_preservation(G, k=None) -> float
 node_edge_occlusion(G, epsilon_fraction=0.02, *, fallback_radius_fraction=0.01) -> float
 node_resolution(G) -> float
 node_uniformity(G, *, bbox=None, include_curves=False) -> float
+purchase_symmetry(G, threshold=2, tolerance=None, fraction=0.5, *,
+                  pixel_tolerance=False, max_crossings=None,
+                  samples_per_curve=None) -> float
 ```
 
 #### Invariances, curve handling, and disconnected-graph handling
@@ -171,6 +186,7 @@ node_uniformity(G, *, bbox=None, include_curves=False) -> float
 | `node_edge_occlusion(G)`       | ✓ ² | ≈ ³ | adaptive per-edge flattening; shape-aware glyph-to-polyline distance (disk or box); ε uses node-only bbox | none — per edge, independent |
 | `node_resolution(G)`           | ✓   | ✓   | **ignored** — node coords only | none — global min/max over all pairs |
 | `node_uniformity(G)`           | ✓   | ✗ ¹ | node-only bbox by default; `include_curves=True` switches to curve-promoted bbox | none — single grid over all nodes |
+| `purchase_symmetry(G)`         | ✓ ⁴ | ✓   | bends promotion via `curves_promotion` (samples become "bend" nodes), then crosses promotion | none — axes and hulls over the whole drawing |
 
 ¹ *Uses the axis-aligned bounding box (AR, NU) or the horizontal/vertical
   axes (EO). Rotating the drawing rotates the bbox / axes away from the
@@ -186,6 +202,9 @@ node_uniformity(G, *, bbox=None, include_curves=False) -> float
   unrotated one for the axis-aligned box) changes ε slightly. In
   practice the shift is small; the metric is not strictly
   rotation-invariant.*
+
+⁴ *With the default relative tolerance. `pixel_tolerance=True` uses
+  absolute units, so the result then depends on the drawing's scale.*
 
 Terminology: **"adaptive per-edge flattening"** means the metric calls
 `_paths.edge_polyline` / `flatten_path_adaptive` (see the
