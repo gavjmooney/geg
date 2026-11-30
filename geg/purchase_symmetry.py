@@ -1,180 +1,156 @@
-"""Purchase's symmetry metric (Purchase 2002).
+"""Purchase's symmetry metric (Purchase 2002, §5).
 
 **PROVISIONAL.** This is a new metric for the library and its definition has
-not yet been confirmed by Gavin (see `library_update_brief.md`). The tolerance
-defaults and the curve / degenerate-drawing handling in particular are open
-decisions; they are flagged inline below.
+not yet been confirmed by Gavin (see `library_update_brief.md`). Open
+decisions are tracked in `ISSUES.md` DQ-4.
 
 Source
 ------
 H. C. Purchase, "Metrics for Graph Drawing Aesthetics", Journal of Visual
-Languages & Computing 13(5), 2002. Ported from `MetricsSuite.symmetry` and its
-helpers in `gavjmooney/graph_metrics` (`metrics_suite.py` +
-`crosses_promotion.py`, commit 6de108e), which extends the paper with
-edge-case handling (shared nodes on an axis, collinear edge pairs).
+Languages & Computing 13(5):501-516, 2002, §5: Fig. 3 (algorithm), Fig. 4
+(Subgraph_Symmetry), §5.1 (perception assumptions) and Fig. 8 (P x Q
+weighting). This module follows the paper. It does not follow the
+`graph_metrics` repo implementation, which uses an indirect mirror test,
+counts THRESHOLD in edge pairs and has only two node types, so its values
+are not comparable.
 
-Definition
-----------
-1. **Promotion.** Curved / polyline edges are promoted to straight segments
-   (`curves_promotion`; bend and sample points become ordinary nodes), then
-   every edge crossing is *crosses promoted*: a new "minor" node is placed at
-   the crossing and both edges are split there.
-2. **Candidate axes.** The perpendicular bisector of every pair of distinct
-   node positions in the promoted drawing (exact duplicates removed).
-3. **Local symmetries.** For each axis, every pair of edges is tested for
-   being mirror images about it (`_mirror`). If at least `threshold` pairs
-   mirror, the mirrored edges form a local symmetry S with
+Definition (paper, Fig. 3 / Fig. 4)
+-----------------------------------
+1. Bends-promote the drawing, D(G) -> D'(G). Curved and polyline edges
+   become straight segments via `curves_promotion`, and their bend / sample
+   points become nodes tagged `is_segment=True`.
+2. Crosses-promote it, D'(G) -> D''(G). Every edge crossing becomes a node
+   tagged `is_crossing=True`, and both edges are split there.
+3. Candidate axes are the perpendicular bisectors of all node pairs of
+   D''(G), as a set (duplicates removed).
+4. For each axis A, edges e = (P, Q) and f = (X, Y) are *mirrored* if each
+   end node, reflected across A, lands within TOLERANCE of its counterpart
+   (P->X and Q->Y, or P->Y and Q->X). §5.1 assumption 5: "If the magnitude
+   of the vector between a node and its mirrored counterpart is less than
+   the tolerance value, the two nodes are deemed to be symmetric around the
+   axis". A symmetric subgraph exists around A if at least THRESHOLD edges
+   are mirrored.
+5. SUB_SYM is the mean over mirrored edge pairs of P x Q. P (and likewise Q)
+   is 1 if the mirrored end nodes are the same type and FRACTION otherwise.
+   There are three types: real, bend (bends-promoted) and crossing
+   (crosses-promoted). SUB_AREA is the convex-hull area of the subgraph.
+6. Sym = sum(SUB_SYM * SUB_AREA) / max(WHOLE_AREA, sum(SUB_AREA)), where
+   WHOLE_AREA is the convex-hull area of the promoted drawing. The result
+   lies in [0, 1], 1 = most symmetric.
 
-       sym(S)  = mean over mirrored pairs of _sym_value  (1, 0.5 or 0.25,
-                 depending on whether mirrored endpoints are the same kind of
-                 node: original vs crossing-promoted)
-       area(S) = area of the convex hull of the mirrored edges' endpoints.
+Paper defaults (its §9 examples): THRESHOLD = 2, TOLERANCE = 3 px,
+FRACTION = 1/2. THRESHOLD counts mirrored *edges*, so a single mirrored pair
+(two edges) is enough. `threshold=4` approximates the graph_metrics repo,
+which counted pairs.
 
-4. **Score.**
-
-       Sym = sum_S sym(S) * area(S)  /  max(area(hull(drawing)), sum_S area(S))
-
-   which lies in [0, 1] (1 = maximally symmetric).
-
-Differences from the reference implementation
----------------------------------------------
-Value-defining logic is ported branch for branch, including its quirks
-(listed below). The changes are limited to crashes, non-determinism and
-format adaptation:
-
-- **Tolerances are scale-relative** (format adaptation). The reference uses
-  absolute units (`sym_tolerance=3`, and a hard-coded `0.5` in
-  `_same_distance`), which is meaningless across geg's coordinate scales: on a
-  unit-scale drawing a tolerance of 3 makes nearly everything "mirrored". Here
-  both default to fractions of the node bounding-box diagonal
-  (`tolerance_fraction=0.003`, `distance_tolerance_fraction=0.0005`, i.e. the
-  reference values on a ~1000-unit drawing). Pass `tolerance=` /
-  `distance_tolerance=` to use absolute values and reproduce the reference
-  exactly. *Provisional defaults.*
-- **Convex-hull areas are exact** (monotone chain + shoelace) and 0 for
-  collinear / <3-point sets. The reference uses qhull with the `QJ` joggle for
-  local symmetries (area ~1e-10 instead of 0 for collinear sets, and tiny
-  perturbations elsewhere) and plain qhull for the whole drawing, which
-  *raises* on collinear or <3-point drawings.
-- **Degenerate drawings return 0.0.** When the whole drawing has zero hull
-  area (empty, single node, all nodes collinear), the reference raised or
-  divided 0/0. 0.0 matches `aspect_ratio`'s degenerate branch.
-  *Provisional.*
-- **Crossing points are ordered along the edge** when an edge is split, so
-  vertical edges with several crossings are split correctly. The reference
-  sorted them by x only, which mis-ordered vertical edges.
-- **Crossing nodes are tracked locally** and given collision-free ids. The
-  reference wrote a `type` attribute onto every node and named crossing nodes
-  `"c" + str(len(H))`, which could overwrite an existing node of that name.
-- **Coincident node pairs are skipped** when generating axes, because their
-  perpendicular bisector is undefined. The reference emitted a spurious
-  horizontal axis for them.
-- **Axes are iterated in first-seen order**, not set order. Set order of
-  `("x", c)` tuples depends on string-hash randomisation. With
-  `threshold <= 0`, the reference would also `break` out of the axis loop at
-  the first axis with no mirrored pair, so the result depended on hash
-  order. Here such axes are skipped instead.
-- **The collinearity test tolerates rounding** (|sin angle| <= 1e-9 on a
-  translation-invariant cross product) instead of requiring the reference's
-  six-term determinant to be exactly 0. On crossing-node coordinates the
-  exact test misfires both ways: it fails to exclude genuinely collinear
-  pieces of an edge split by crossings (the case it exists for), and it
-  sometimes rejects repeated-point triples. **This deviation moves values**
-  on drawings with crossings, e.g. 0.673 -> 0.627 on a 20-node spring
-  layout. With only this test swapped, the reference and this port agree
-  to <= 1e-9 (T-junctions aside). *Provisional; see ISSUES.md DQ-4.*
-- **Crossing detection uses `_geometry.segment_intersection`** (interior
-  crossings only). The reference also treated an endpoint touching another
-  edge's interior (a T-junction) as a crossing.
-- Self-loops are ignored. MultiGraph / DiGraph inputs are reduced to a simple
-  undirected drawing (identical parallel straight edges collapse into one
-  drawn line).
-
-Known quirks preserved from the reference (candidates for Gavin to decide on)
------------------------------------------------------------------------------
-- `_mirror` is an `elif` chain. Once a branch's guard matches, a failing inner
-  test returns "not mirrored" without trying the remaining branches. In
-  particular, if |p|≈|x| and |q|≈|y| but the true mirror pairing is P↔Y,
-  Q↔X, the swapped pairing is never tested, so detection depends on the
-  orientation of the edge tuples.
-- In the shared-node-on-axis branches, the far endpoints are only checked
-  for equal distance from the axis on opposite sides. They are not checked
-  to be true reflections (no position-along-the-axis check). The general
-  branch's reflection-distance check is also loose: it admits an
-  along-axis offset of about 2*sqrt(|p| * tolerance). Together with the
-  max(hull, sum of areas) normalisation saturating, this makes
-  non-symmetric drawings score high. Random spring layouts score 0.5–0.8,
-  and the reference behaves the same. See `ISSUES.md` DQ-4.
-- Exact `== 0` tests for "edge lies on the axis", and a `> 0` sign test
-  (so a node exactly on the axis counts as being on the negative side).
-- `_sym_value` ignores which pairing actually matched.
-- Axis de-duplication is by exact float equality. Near-identical axes each
-  contribute their area to both numerator and denominator.
+Where this implementation goes beyond or departs from the paper
+---------------------------------------------------------------
+- **Tolerance is a fraction of the node bounding-box diagonal** by default
+  (`tolerance=0.001`, *provisional*), so the metric is scale-invariant.
+  `pixel_tolerance=True` restores the paper's absolute units (drawing units
+  / pixels; default 3). "Within tolerance" is tested as `<=`; the paper
+  says "less than".
+- **Collinear guard** (kept from the graph_metrics code, which the paper does
+  not describe). Two edges meeting at a node that mirrors onto itself are not
+  counted if their far ends are collinear with it. That shape is one straight
+  line through the axis, split at the axis by a crossing, bend or degree-2
+  node, which the unsplit line would not count as.
+- **An edge is never its own mirror.** The paper is silent on this. Its
+  assumption 6 calls a lone line trivially symmetric and expects it to be
+  ignored.
+- **Axis set:** bisectors are de-duplicated up to float noise
+  (1e-9 x diagonal), not by exact float equality. Coincident node pairs
+  generate no axis.
+- **Each local symmetry counts once.** The paper generates one axis per
+  node pair. A symmetry that holds only within tolerance (noisy,
+  pixel-rounded or coincidental) therefore appears on several slightly
+  different axes, one per mirrored node pair, and the paper would add its
+  area each time. Here an axis is skipped if its set of mirrored edge pairs
+  matches one already counted; see `_merge_duplicate_symmetries`. Exact
+  drawings are unaffected.
+- **Concurrent crossings:** crossing points within 1e-9 x diagonal share one
+  crossing node. The paper treats k edges meeting at a point as one crossing
+  point.
+- **T-junctions:** a node lying on another edge's interior is not a
+  crossing. This matches `edge_crossings`; the paper assumes it doesn't
+  happen.
+- **Ambiguous matching:** if both endpoint pairings match, P x Q uses the one
+  with the smaller total reflection error.
+- **Degenerate drawings** (zero hull area: empty, single node, collinear)
+  return 0.0. The paper assumes a connected graph with at least one edge and
+  no two nodes at the same coordinates.
+- **Curves:** the paper predates curves. Curve sample points are typed as
+  bends. *Provisional.*
+- MultiGraph / DiGraph inputs are reduced to a simple undirected drawing, and
+  self-loops are ignored.
 
 Complexity
 ----------
-O(n^2 * m^2) worst case in the promoted drawing (n^2 axes, m^2 edge pairs
-per axis). An exact prefilter (`_candidate_pairs`) skips edge pairs that
-cannot mirror without changing the result, but the n^2 axes remain. A
-50-node spring layout with ~100 crossings (~150 promoted nodes) takes ~20 s.
-Heavy crossing counts or densely sampled curves get expensive quickly. Use
-`max_crossings` to bail out early, and `samples_per_curve=` (a small fixed N)
-to bound the number of curve-sample nodes.
+The paper gives O(n^7) worst case. Here every one of the O(n^2) axes
+reflects all nodes in a vectorised pass and matches them with a KD-tree;
+only nodes with a mirror partner reach the Python edge-pair enumeration.
+Crossing-heavy drawings and densely sampled curves add nodes, and hence
+axes. Use `max_crossings` to bail out early and `samples_per_curve=` to
+bound curve sampling.
 """
 
 import itertools
 import math
-from typing import Dict, Hashable, Iterator, List, Optional, Sequence, Set, Tuple, Union
+from typing import Dict, Hashable, List, Optional, Sequence, Set, Tuple
 
 import networkx as nx
+import numpy as np
+from scipy.spatial import cKDTree
 
 from ._geometry import bboxes_intersect, segment_intersection
 from .geg_parser import curves_promotion, get_bounding_box
 
 Point = Tuple[float, float]
 Edge = Tuple[Hashable, Hashable]
-# An axis is (gradient, c) for the line y = gradient * x + c, or the
-# reference's special forms ("x", c) for the horizontal line y = c and
-# ("y", c) for the vertical line x = c.
-Axis = Tuple[Union[float, str], float]
+# Axis in normal form: unit normal (nx, ny) and offset d, i.e. the line
+# {p : nx * p.x + ny * p.y = d}.
+Axis = Tuple[float, float, float]
+
+DEFAULT_TOLERANCE_FRACTION = 0.001   # provisional
+PAPER_PIXEL_TOLERANCE = 3.0          # paper §9 examples
+_NOISE_FRACTION = 1e-9               # float-noise scale, x bbox diagonal
+_COLLINEAR_SINE_TOL = 1e-9
+
+REAL, BEND, CROSSING = "real", "bend", "crossing"
 
 
 # ---------------------------------------------------------------------------
-# Promotion
+# Promotion (bends: geg's curves_promotion; crosses: below)
 # ---------------------------------------------------------------------------
 
 def _simple_drawing(H: nx.Graph) -> nx.Graph:
     """Reduce a (possibly directed / multi) straight-segment drawing to a
-    simple undirected `nx.Graph`, preserving node and edge iteration order.
-    Self-loops are dropped."""
+    simple undirected `nx.Graph`, keeping node order, positions and the
+    bends-promotion tag `is_segment`. Self-loops are dropped."""
     S = nx.Graph()
     for n, d in H.nodes(data=True):
-        S.add_node(n, x=float(d["x"]), y=float(d["y"]))
+        S.add_node(n, x=float(d["x"]), y=float(d["y"]),
+                   is_segment=bool(d.get("is_segment", False)), is_crossing=False)
     for u, v in H.edges():
         if u != v:
             S.add_edge(u, v)
     return S
 
 
-def _crosses_promotion(S: nx.Graph) -> Tuple[Set[Hashable], int]:
-    """Crosses-promote the straight-segment drawing `S` **in place**.
+def _crosses_promotion(S: nx.Graph, merge_eps: float = 0.0) -> Tuple[Set[Hashable], int]:
+    """Crosses-promote the straight-segment drawing `S` **in place** (paper
+    Fig. 7).
 
-    Every interior crossing between two edges becomes a new node at the
-    crossing point; both edges are split there. Returns the set of created
-    ("minor") nodes and the number of crossings found.
-
-    Mirrors `crosses_promotion.crosses_promotion` in the reference: edges are
-    processed in first-crossing-discovery order, each edge's crossings are
-    chained from its smaller-x endpoint outward, and crossings at exactly the
-    same point share one node. Unlike the reference, crossings are ordered by
-    distance along the edge (not by x alone), so vertical edges split
-    correctly.
+    Every interior crossing between two edges becomes a node tagged
+    `is_crossing=True` (and `is_segment=False`), and both edges are split
+    there. Crossing points within `merge_eps` of an existing crossing node
+    reuse it, so k edges through one point share a single node. Returns the
+    set of crossing nodes and the number of pairwise crossings found.
     """
     pos: Dict[Hashable, Point] = {n: (d["x"], d["y"]) for n, d in S.nodes(data=True)}
     edges: List[Edge] = list(S.edges())
 
-    # Insertion-ordered: edge -> crossing points on it.
-    intersections: Dict[Edge, List[Point]] = {}
+    on_edge: Dict[Edge, List[Point]] = {}   # insertion-ordered
     n_crossings = 0
     for e1, e2 in itertools.combinations(edges, 2):
         a1, a2 = pos[e1[0]], pos[e1[1]]
@@ -186,274 +162,246 @@ def _crosses_promotion(S: nx.Graph) -> Tuple[Set[Hashable], int]:
             continue
         n_crossings += 1
         pt = (float(hit[0][0]), float(hit[0][1]))
-        intersections.setdefault(e1, []).append(pt)
-        intersections.setdefault(e2, []).append(pt)
+        on_edge.setdefault(e1, []).append(pt)
+        on_edge.setdefault(e2, []).append(pt)
 
-    minor: Set[Hashable] = set()
-    node_at: Dict[Point, Hashable] = {}
+    crossings: Set[Hashable] = set()
+    grid: Dict[Tuple[int, int], List[Hashable]] = {}
     counter = itertools.count()
 
-    def _new_node(pt: Point) -> Hashable:
+    def _cell(pt: Point) -> Tuple[int, int]:
+        return (math.floor(pt[0] / merge_eps), math.floor(pt[1] / merge_eps))
+
+    def _node_at(pt: Point) -> Hashable:
+        if merge_eps > 0:
+            cx, cy = _cell(pt)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for nid in grid.get((cx + dx, cy + dy), ()):
+                        q = pos[nid]
+                        if math.hypot(q[0] - pt[0], q[1] - pt[1]) <= merge_eps:
+                            return nid
+        else:
+            for nid in grid.get((0, 0), ()):
+                if pos[nid] == pt:
+                    return nid
         while True:
             nid = f"_crossing_{next(counter)}"
             if nid not in S:
                 break
-        S.add_node(nid, x=pt[0], y=pt[1])
+        S.add_node(nid, x=pt[0], y=pt[1], is_segment=False, is_crossing=True)
         pos[nid] = pt
-        minor.add(nid)
-        node_at[pt] = nid
+        crossings.add(nid)
+        grid.setdefault(_cell(pt) if merge_eps > 0 else (0, 0), []).append(nid)
         return nid
 
-    for (u, v), pts in intersections.items():
+    for (u, v), pts in on_edge.items():
         S.remove_edge(u, v)
-        # Chain from the smaller-x endpoint (the reference's choice; for a
-        # vertical edge it falls through to the second endpoint).
-        start, end = (u, v) if pos[u][0] < pos[v][0] else (v, u)
-        sx, sy = pos[start]
-        ordered = sorted(pts, key=lambda p: (p[0] - sx) ** 2 + (p[1] - sy) ** 2)
-        chain = [start]
+        ux, uy = pos[u]
+        ordered = sorted(pts, key=lambda p: (p[0] - ux) ** 2 + (p[1] - uy) ** 2)
+        chain = [u]
         for pt in ordered:
-            nid = node_at.get(pt)
-            if nid is None:
-                nid = _new_node(pt)
+            nid = _node_at(pt)
             if nid != chain[-1]:
                 chain.append(nid)
-        chain.append(end)
+        chain.append(v)
         for a, b in zip(chain, chain[1:]):
             if a != b:
                 S.add_edge(a, b)
 
-    return minor, n_crossings
+    return crossings, n_crossings
+
+
+def _node_type(data: dict) -> str:
+    """Paper node type: crosses-promoted, bends-promoted, or real."""
+    if data.get("is_crossing", False):
+        return CROSSING
+    if data.get("is_segment", False):
+        return BEND
+    return REAL
 
 
 # ---------------------------------------------------------------------------
-# Axes
+# Axes and reflection
 # ---------------------------------------------------------------------------
 
-def _find_bisectors(nodes: Sequence[Hashable], pos: Dict[Hashable, Point]) -> List[Axis]:
-    """Perpendicular bisector of every pair of distinct node positions, as
-    `Axis` tuples, de-duplicated by exact equality in first-seen order."""
-    axes: Dict[Axis, None] = {}
-    for n1, n2 in itertools.combinations(nodes, 2):
-        x1, y1 = pos[n1]
-        x2, y2 = pos[n2]
-        if x1 == x2 and y1 == y2:
-            continue  # coincident: bisector undefined
-        mid_x = (x2 + x1) / 2
-        mid_y = (y2 + y1) / 2
-        if x2 == x1:
-            axis: Axis = ("x", mid_y)   # horizontal axis y = mid_y
-        elif y2 == y1:
-            axis = ("y", mid_x)         # vertical axis x = mid_x
-        else:
-            initial_gradient = (y2 - y1) / (x2 - x1)
-            perp_gradient = (1 / initial_gradient) * -1
-            axis = (perp_gradient, mid_y - (perp_gradient * mid_x))
-        axes.setdefault(axis, None)
-    return list(axes)
+def _axis_from_pair(p: Point, x: Point) -> Axis:
+    """Perpendicular bisector of p and x (p != x) in normal form."""
+    dx, dy = x[0] - p[0], x[1] - p[1]
+    length = math.hypot(dx, dy)
+    nx_, ny_ = dx / length, dy / length
+    d = nx_ * (p[0] + x[0]) / 2 + ny_ * (p[1] + x[1]) / 2
+    return (nx_, ny_, d)
 
 
-def _rel_point_line_dist(gradient: float, y_intercept: float, x: float, y: float) -> float:
-    """Signed distance from (x, y) to the line y = gradient * x + y_intercept
-    (positive above the line). Operation order matches the reference."""
-    gradient *= -1
-    y_intercept *= -1
-    x = gradient * x
-    denom = math.sqrt(gradient ** 2 + 1)
-    return (x + y + y_intercept) / denom
+def _reflect(pt: Point, axis: Axis) -> Point:
+    nx_, ny_, d = axis
+    s = nx_ * pt[0] + ny_ * pt[1] - d
+    return (pt[0] - 2 * s * nx_, pt[1] - 2 * s * ny_)
 
 
-def _axis_distances(axis: Axis, pos: Dict[Hashable, Point]) -> Dict[Hashable, float]:
-    """Signed distance of every node from `axis` (sign convention per the
-    reference: `c - y` / `c - x` for the special forms)."""
-    kind, c = axis
-    if kind == "x":
-        return {n: c - p[1] for n, p in pos.items()}
-    if kind == "y":
-        return {n: c - p[0] for n, p in pos.items()}
-    return {n: _rel_point_line_dist(kind, c, p[0], p[1]) for n, p in pos.items()}
+def _within(a: Point, b: Point, tolerance: float) -> bool:
+    """The single mirror-correspondence test: |a - b| <= tolerance."""
+    return math.hypot(a[0] - b[0], a[1] - b[1]) <= tolerance
+
+
+def _find_axes(
+    nodes: Sequence[Hashable],
+    pos: Dict[Hashable, Point],
+    eps: float,
+    ref_points: Tuple[Point, Point],
+) -> List[Axis]:
+    """The set of perpendicular bisectors of all node pairs (paper Fig. 3
+    step 5), de-duplicated up to `eps`, in first-seen order.
+
+    Two axes count as the same line when they reflect both reference points
+    (two distinct bbox corners) to the same images within `eps`. A
+    reflection is determined by the images of two distinct points, and this
+    key has no angle wrap-around. Node pairs closer than `eps` generate no
+    axis.
+    """
+    c1, c2 = ref_points
+    cand = []
+    for order, (a, b) in enumerate(itertools.combinations(nodes, 2)):
+        p, x = pos[a], pos[b]
+        if math.hypot(x[0] - p[0], x[1] - p[1]) <= eps:
+            continue
+        axis = _axis_from_pair(p, x)
+        r1, r2 = _reflect(c1, axis), _reflect(c2, axis)
+        cand.append(((r1[0], r1[1], r2[0], r2[1]), order, axis))
+    cand.sort(key=lambda t: t[0][0])
+
+    kept: List[tuple] = []   # stays sorted by key[0]
+    start = 0
+    for c in cand:
+        key = c[0]
+        while start < len(kept) and key[0] - kept[start][0][0] > eps:
+            start += 1
+        duplicate = False
+        for r in kept[start:]:
+            rk = r[0]
+            if (abs(rk[1] - key[1]) <= eps and abs(rk[2] - key[2]) <= eps
+                    and abs(rk[3] - key[3]) <= eps):
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(c)
+    kept.sort(key=lambda t: t[1])
+    return [c[2] for c in kept]
 
 
 # ---------------------------------------------------------------------------
-# Mirror test
+# Mirrored edge pairs
 # ---------------------------------------------------------------------------
-
-def _same_position(a: Point, b: Point, tolerance: float) -> bool:
-    if tolerance == 0:
-        return a[0] == b[0] and a[1] == b[1]
-    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) <= tolerance ** 2
-
-
-def _same_rel_position(a: float, b: float, tolerance: float) -> bool:
-    """|a| ≈ |b| (same distance from the axis, either side)."""
-    if tolerance == 0:
-        return abs(a) == abs(b)
-    return abs(abs(a) - abs(b)) <= tolerance
-
-
-def _same_distance(a: float, b: float, tolerance: float) -> bool:
-    return abs(abs(a) - abs(b)) <= tolerance
-
-
-def _is_positive(x: float) -> bool:
-    return x > 0
-
-
-_COLLINEAR_SINE_TOL = 1e-9
-
 
 def _are_collinear(a: Point, b: Point, c: Point) -> bool:
-    """True iff a, b, c are collinear up to floating-point rounding.
-
-    The reference tests its six-term determinant for exact `== 0`. That flips
-    on last-bit differences in crossing-node coordinates. For example, when
-    the same crossing node is passed twice (always collinear), the six-term
-    sum can leave a non-zero rounding residue. Here the translation-invariant
-    cross product (b - a) x (c - a) is used instead. It is exactly 0 for
-    coincident points, and otherwise collinear means |sin(angle)| <= 1e-9.
-    """
+    """True iff a, b, c are collinear up to rounding: the translation-invariant
+    cross product (b - a) x (c - a) satisfies |sin(angle)| <= 1e-9 (exactly 0
+    for coincident points)."""
     abx, aby = b[0] - a[0], b[1] - a[1]
     acx, acy = c[0] - a[0], c[1] - a[1]
     cross = abx * acy - aby * acx
     return abs(cross) <= _COLLINEAR_SINE_TOL * math.hypot(abx, aby) * math.hypot(acx, acy)
 
 
-def _euclidean_distance(a: Point, b: Point) -> float:
-    return math.sqrt(((b[0] - a[0]) ** 2) + ((b[1] - a[1]) ** 2))
+Matching = Tuple[Tuple[int, int], Tuple[int, int]]   # ((i -> j), (k -> l)), node indices
 
 
-def _mirror(
-    e1: Edge,
-    e2: Edge,
-    dist: Dict[Hashable, float],
-    pos: Dict[Hashable, Point],
+def _mirrored_pairs_on_axis(
+    axis: Axis,
+    pos_list: Sequence[Point],
+    partner_candidates: Dict[int, List[int]],
+    adjacency: Sequence[Sequence[int]],
+    edge_id: Dict[Tuple[int, int], int],
     tolerance: float,
-    distance_tolerance: float,
-) -> bool:
-    """True iff edges e1 = (P, Q) and e2 = (X, Y) are mirror images about the
-    axis whose signed node distances are `dist`. A literal port of the
-    reference's `_mirror` `elif` chain, quirks included (see module
-    docstring)."""
-    P, Q = e1
-    X, Y = e2
-    p, q, x, y = dist[P], dist[Q], dist[X], dist[Y]
-    tol = tolerance
+) -> Dict[Tuple[int, int], Tuple[float, Matching]]:
+    """All mirrored edge pairs about `axis`.
 
-    if e1 == e2:
-        return False  # same edge
-    if p == 0 and q == 0:
-        return False  # edge on axis
-    if y == 0 and x == 0:
-        return False  # other edge on axis
-
-    # Shared (or coincident) endpoint lying on the axis.
-    if (_same_position(pos[P], pos[X], tol)
-            and _same_rel_position(p, 0, tol) and _same_rel_position(x, 0, tol)):
-        return (_same_rel_position(q, y, tol)
-                and _is_positive(q) != _is_positive(y)
-                and not _are_collinear(pos[Q], pos[P], pos[Y]))
-    if (_same_position(pos[P], pos[Y], tol)
-            and _same_rel_position(p, 0, tol) and _same_rel_position(y, 0, tol)):
-        return (_same_rel_position(q, x, tol)
-                and _is_positive(q) != _is_positive(x)
-                and not _are_collinear(pos[Q], pos[P], pos[X]))
-    if (_same_position(pos[Q], pos[Y], tol)
-            and _same_rel_position(q, 0, tol) and _same_rel_position(y, 0, tol)):
-        return (_same_rel_position(p, x, tol)
-                and _is_positive(x) != _is_positive(p)
-                and not _are_collinear(pos[P], pos[Q], pos[X]))
-    if (_same_position(pos[Q], pos[X], tol)
-            and _same_rel_position(q, 0, tol) and _same_rel_position(x, 0, tol)):
-        return (_same_rel_position(p, y, tol)
-                and _is_positive(p) != _is_positive(y)
-                and not _are_collinear(pos[P], pos[Q], pos[Y]))
-
-    if _is_positive(p) != _is_positive(q):
-        return False  # edge crosses axis
-    if _is_positive(x) != _is_positive(y):
-        return False  # other edge crosses axis
-
-    # P↔X, Q↔Y: equal axis distances on opposite sides, and each pair is
-    # separated by twice its axis distance (i.e. a true reflection).
-    if (_same_rel_position(p, x, tol) and _same_rel_position(q, y, tol)
-            and _is_positive(p) != _is_positive(x)
-            and _is_positive(q) != _is_positive(y)):
-        return (_same_distance(abs(p) * 2, _euclidean_distance(pos[P], pos[X]), distance_tolerance)
-                and _same_distance(abs(q) * 2, _euclidean_distance(pos[Q], pos[Y]), distance_tolerance))
-    # P↔Y, Q↔X (only reached if the P↔X guard did not match).
-    if (_same_rel_position(p, y, tol) and _same_rel_position(x, q, tol)
-            and _is_positive(p) != _is_positive(y)
-            and _is_positive(x) != _is_positive(q)):
-        return (_same_distance(abs(p) * 2, _euclidean_distance(pos[P], pos[Y]), distance_tolerance)
-                and _same_distance(abs(q) * 2, _euclidean_distance(pos[Q], pos[X]), distance_tolerance))
-    return False
-
-
-def _candidate_pairs(
-    edges: Sequence[Edge], dist: Dict[Hashable, float], tolerance: float,
-) -> Iterator[Tuple[int, int]]:
-    """Index pairs (i < j) of edges that can possibly mirror about the axis.
-
-    Every branch of `_mirror` that returns True requires the edges' unsigned
-    axis distances to agree within `tolerance` under one of the two endpoint
-    pairings (P↔X, Q↔Y or P↔Y, Q↔X). Both imply |lo_i - lo_j| <= tolerance
-    and |hi_i - hi_j| <= tolerance, where (lo, hi) are an edge's sorted
-    unsigned endpoint distances. So the edges are sorted by `lo` and only
-    pairs inside that window are yielded. A 1e-9 relative slack keeps the
-    filter conservative under float rounding, so the metric is identical to
-    testing every pair. It only changes the order pairs are visited in, and
-    the per-axis sums are order-independent: exact dyadic sym values, and a
-    hull computed from a sorted point set.
-
-    A second, signed check follows from the same branches. In each, every
-    endpoint pair is either on opposite sides at matching distances
-    (|a + b| <= tol) or both within tol of the axis (|a + b| <= 2 tol). So
-    a pair can only mirror if |p + x|, |q + y| <= 2 tol, or
-    |p + y|, |q + x| <= 2 tol.
+    `partner_candidates[i]` holds the nodes that might lie within tolerance
+    of i's reflection (a superset). Each is confirmed here with `_within`.
+    Returns {(edge_a, edge_b): (reflection_error, matching)}, keeping the
+    lowest-error matching when both endpoint pairings qualify.
     """
-    slack = tolerance * (1.0 + 1e-9)
-    slack2 = 2.0 * slack
-    keys = []
-    for idx, (u, v) in enumerate(edges):
-        a, b = abs(dist[u]), abs(dist[v])
-        keys.append((a, b, idx) if a <= b else (b, a, idx))
-    keys.sort()
-    k = len(keys)
-    for s in range(k):
-        lo_i, hi_i, i = keys[s]
-        for t in range(s + 1, k):
-            lo_j, hi_j, j = keys[t]
-            if lo_j - lo_i > slack:
-                break
-            if abs(hi_j - hi_i) > slack:
+    reflected: Dict[int, Point] = {}
+    partners: Dict[int, List[int]] = {}
+    for i, cands in partner_candidates.items():
+        ri = _reflect(pos_list[i], axis)
+        ok = [j for j in cands if _within(ri, pos_list[j], tolerance)]
+        if ok:
+            reflected[i] = ri
+            partners[i] = ok
+    if len(partners) < 2:
+        return {}
+
+    def err(i: int, j: int) -> float:
+        r = reflected[i]
+        return math.hypot(r[0] - pos_list[j][0], r[1] - pos_list[j][1])
+
+    found: Dict[Tuple[int, int], Tuple[float, Matching]] = {}
+    for i, js in partners.items():
+        for k in adjacency[i]:
+            ls = partners.get(k)
+            if not ls:
                 continue
-            p, q = dist[edges[i][0]], dist[edges[i][1]]
-            x, y = dist[edges[j][0]], dist[edges[j][1]]
-            if ((abs(p + x) <= slack2 and abs(q + y) <= slack2)
-                    or (abs(p + y) <= slack2 and abs(q + x) <= slack2)):
-                yield (i, j) if i < j else (j, i)
+            e = edge_id[(i, k) if i < k else (k, i)]
+            for j in js:
+                for l in ls:
+                    if j == l:
+                        continue
+                    f = edge_id.get((j, l) if j < l else (l, j))
+                    if f is None or f == e:
+                        continue  # not an edge, or the edge mirrors onto itself
+                    # Collinear guard: a node mirrored onto itself with both
+                    # far ends collinear through it (one straight line split
+                    # at the axis).
+                    if i == j and _are_collinear(pos_list[k], pos_list[i], pos_list[l]):
+                        continue
+                    if k == l and _are_collinear(pos_list[i], pos_list[k], pos_list[j]):
+                        continue
+                    key = (e, f) if e < f else (f, e)
+                    total = err(i, j) + err(k, l)
+                    prev = found.get(key)
+                    if prev is None or total < prev[0]:
+                        found[key] = (total, ((i, j), (k, l)))
+    return found
 
 
-def _sym_value(e1: Edge, e2: Edge, minor: Set[Hashable]) -> float:
-    """Quality of a mirrored pair by node kind (original vs crossing-promoted):
-    1 if both mirrored endpoint pairs match in kind, 0.5 if one does, 0.25 if
-    neither. Literal port of the reference's branch order."""
-    P, Q = e1
-    X, Y = e2
-    mP, mQ, mX, mY = P in minor, Q in minor, X in minor, Y in minor
-    if mP == mX and mQ == mY:
-        return 1.0
-    if mP == mY and mQ == mX:
-        return 1.0
-    if mP == mX and mQ != mY:
-        return 0.5
-    if mP == mY and mQ != mX:
-        return 0.5
-    if mP != mX and mQ == mY:
-        return 0.5
-    if mP != mY and mQ == mX:
-        return 0.5
-    return 0.25
+def _merge_duplicate_symmetries(
+    per_axis: Sequence[Dict[Tuple[int, int], Tuple[float, Matching]]],
+) -> List[Dict[Tuple[int, int], Tuple[float, Matching]]]:
+    """Count each local symmetry once, keyed by its set of mirrored edge
+    pairs (first-seen axis kept).
+
+    An axis is generated per node pair, so a symmetry that holds only within
+    tolerance gives every mirrored node pair its own slightly different axis.
+    This happens with noisy, pixel-rounded or coincidental symmetries. Each
+    such axis finds the same mirrored edge pairs and would otherwise count
+    the symmetry again. Exact coordinates don't trigger this: their duplicate
+    axes coincide and are merged in `_find_axes`.
+
+    The key is the set of edge *pairs*, not the set of edges. A square's two
+    diagonal axes mirror the same four edges but pair them differently
+    (ab<->ad and cb<->cd versus ab<->cb and ad<->cd), and both count.
+    Distinct axes cannot share a pair: two non-crossing edges are mirror
+    images about at most one line, since a second would require both edges
+    to share a midpoint, i.e. to cross, and crosses promotion has split all
+    crossings.
+
+    Merging axes whose pair sets merely *overlap* was rejected. Very short
+    segments can mirror about several genuinely different axes near where
+    those axes meet, which chain-merges distinct symmetries. A noisy K6 with
+    a distant node then dropped from 1.0 to 0.36. The cost of exact keying is
+    that near-duplicate axes picking up different borderline pairs still
+    both count.
+    """
+    seen = set()
+    out = []
+    for found in per_axis:
+        sig = frozenset(found)
+        if sig not in seen:
+            seen.add(sig)
+            out.append(found)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -493,47 +441,56 @@ def _convex_hull_area(points: Sequence[Point]) -> float:
 # Public metric
 # ---------------------------------------------------------------------------
 
-def _check_non_negative(name: str, value) -> None:
+def _check_number(name: str, value, lo: float = 0.0, hi: Optional[float] = None) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{name} must be a number, not {type(value).__name__}")
-    if value < 0 or math.isnan(value):
-        raise ValueError(f"{name} must be non-negative, got {value}")
+    if math.isnan(value) or value < lo or (hi is not None and value > hi):
+        rng = f"[{lo}, {hi}]" if hi is not None else f">= {lo}"
+        raise ValueError(f"{name} must be {rng}, got {value}")
+
+
+def _promoted_drawing(
+    G: nx.Graph, samples_per_curve: Optional[int], flatness_fraction: float, merge_eps: float,
+) -> Tuple[nx.Graph, int]:
+    """D''(G): bends promotion (`curves_promotion`) then crosses promotion.
+    Nodes carry `is_segment` (bend) and `is_crossing` (crossing) tags."""
+    S = _simple_drawing(curves_promotion(G, samples_per_curve, flatness_fraction=flatness_fraction))
+    _, n_crossings = _crosses_promotion(S, merge_eps)
+    return S, n_crossings
 
 
 def purchase_symmetry(
     G: nx.Graph,
-    threshold: float = 2,
-    *,
+    threshold: int = 2,
     tolerance: Optional[float] = None,
-    tolerance_fraction: float = 0.003,
-    distance_tolerance: Optional[float] = None,
-    distance_tolerance_fraction: float = 0.0005,
+    fraction: float = 0.5,
+    *,
+    pixel_tolerance: bool = False,
     max_crossings: Optional[int] = None,
     samples_per_curve: Optional[int] = None,
     flatness_fraction: float = 0.003,
 ) -> float:
-    """Purchase's symmetry metric (Purchase 2002). **Provisional definition.**
+    """Purchase's symmetry metric (Purchase 2002, §5). **Provisional.**
 
-    See the module docstring for the full definition, the differences from
-    the reference `graph_metrics` implementation, and its preserved quirks.
+    Positional parameters follow the paper's
+    `Symmetry_Aesthetic(D(G), THRESHOLD, TOLERANCE, FRACTION)`. See the
+    module docstring for the definition and the departures from the paper.
 
     Args:
         G: Drawing with node 'x'/'y' attributes. Edge 'path' / 'polyline'
-            attributes are honoured via `curves_promotion`.
-        threshold: Minimum number of mirrored edge pairs for an axis to
-            count as a local symmetry (reference default 2).
-        tolerance: Absolute position / axis-distance tolerance. Overrides
-            `tolerance_fraction`. The reference's `sym_tolerance`.
-        tolerance_fraction: `tolerance` as a fraction of the node bbox
-            diagonal, used when `tolerance` is None. *Provisional default.*
-        distance_tolerance: Absolute tolerance on the reflection-distance
-            check (hard-coded 0.5 in the reference). Overrides
-            `distance_tolerance_fraction`.
-        distance_tolerance_fraction: `distance_tolerance` as a fraction of
-            the node bbox diagonal. *Provisional default.*
-        max_crossings: If set and the promoted drawing has more crossings
-            than this, return 0.0 without computing symmetry (the
-            reference's `crosses_limit`, a cost guard).
+            attributes are honoured via bends promotion (`curves_promotion`).
+        threshold: Minimum number of mirrored *edges* for an axis to define
+            a symmetric subgraph (paper default 2, i.e. one mirrored pair).
+        tolerance: How close a reflected node must land to its counterpart.
+            By default a fraction of the node bounding-box diagonal (default
+            0.001, provisional). With `pixel_tolerance=True` it is in drawing
+            units / pixels instead (default 3, the paper's value).
+        fraction: Weight in [0, 1] for a mirrored node pair of different
+            types (real / bend / crossing). Paper default 1/2.
+        pixel_tolerance: Legacy mode. Interpret `tolerance` in absolute
+            drawing units, as the paper does.
+        max_crossings: If set and the drawing has more crossings than this,
+            return 0.0 without computing symmetry (a cost guard).
         samples_per_curve: Forwarded to `curves_promotion` (fixed-N curve
             sampling). None = adaptive.
         flatness_fraction: Forwarded to `curves_promotion` (adaptive mode).
@@ -542,60 +499,80 @@ def purchase_symmetry(
         Symmetry in [0, 1], 1 = most symmetric. 0.0 for drawings whose
         convex hull has zero area (empty, single node, collinear).
     """
-    _check_non_negative("threshold", threshold)
-    for name, val in (("tolerance", tolerance), ("distance_tolerance", distance_tolerance)):
-        if val is not None:
-            _check_non_negative(name, val)
-    _check_non_negative("tolerance_fraction", tolerance_fraction)
-    _check_non_negative("distance_tolerance_fraction", distance_tolerance_fraction)
+    _check_number("threshold", threshold)
+    _check_number("fraction", fraction, 0.0, 1.0)
+    if tolerance is not None:
+        _check_number("tolerance", tolerance)
 
     if G.number_of_nodes() == 0:
         return 0.0
 
-    # Tolerances relative to the original (node-only) bbox diagonal.
-    if tolerance is None or distance_tolerance is None:
-        min_x, min_y, max_x, max_y = get_bounding_box(G, promote=False)
-        diag = math.hypot(max_x - min_x, max_y - min_y)
-        if tolerance is None:
-            tolerance = tolerance_fraction * diag
-        if distance_tolerance is None:
-            distance_tolerance = distance_tolerance_fraction * diag
+    min_x, min_y, max_x, max_y = get_bounding_box(G, promote=False)
+    diag = math.hypot(max_x - min_x, max_y - min_y)
+    if pixel_tolerance:
+        tol = PAPER_PIXEL_TOLERANCE if tolerance is None else float(tolerance)
+    else:
+        tol = (DEFAULT_TOLERANCE_FRACTION if tolerance is None else float(tolerance)) * diag
+    eps = _NOISE_FRACTION * diag
 
-    S = _simple_drawing(
-        curves_promotion(G, samples_per_curve, flatness_fraction=flatness_fraction)
-    )
-    minor, n_crossings = _crosses_promotion(S)
+    S, n_crossings = _promoted_drawing(G, samples_per_curve, flatness_fraction, eps)
     if max_crossings is not None and n_crossings > max_crossings:
         return 0.0
 
-    pos: Dict[Hashable, Point] = {n: (d["x"], d["y"]) for n, d in S.nodes(data=True)}
-    whole_area = _convex_hull_area(list(pos.values()))
+    nodes = list(S.nodes())
+    pos = {n: (S.nodes[n]["x"], S.nodes[n]["y"]) for n in nodes}
+    pos_list = [pos[n] for n in nodes]
+    whole_area = _convex_hull_area(pos_list)
     if whole_area <= 0:
         return 0.0  # degenerate drawing (provisional)
 
-    nodes = list(S.nodes())
-    edges: List[Edge] = list(S.edges())
+    index = {n: i for i, n in enumerate(nodes)}
+    types = [_node_type(S.nodes[n]) for n in nodes]
+    adjacency = [[index[m] for m in S.adj[n]] for n in nodes]
+    edge_list = [(index[u], index[v]) for u, v in S.edges()]
+    edge_id = {(min(i, k), max(i, k)): e for e, (i, k) in enumerate(edge_list)}
+
+    xs = [p[0] for p in pos_list]
+    ys = [p[1] for p in pos_list]
+    ref_points = ((min(xs), min(ys)), (max(xs), max(ys)))
+    axes = _find_axes(nodes, pos, eps, ref_points)
+
+    pts = np.asarray(pos_list, dtype=float)
+    tree = cKDTree(pts)
+    # Prefilter radius: generous slack over `tol` so that numpy-vs-Python
+    # rounding can never drop a true partner. `_within` makes the decision.
+    radius = tol * (1 + 1e-6) + 1e-6 * (diag if diag > 0 else 1.0)
+
+    def w(a: int, b: int) -> float:
+        return 1.0 if types[a] == types[b] else fraction
+
+    per_axis: List[Dict[Tuple[int, int], Tuple[float, Matching]]] = []
+    for axis in axes:
+        nx_, ny_, d = axis
+        normal = np.array((nx_, ny_))
+        signed = pts @ normal - d
+        reflected = pts - 2.0 * signed[:, None] * normal
+        dist, _ = tree.query(reflected, k=1, distance_upper_bound=radius)
+        cand_idx = np.flatnonzero(np.isfinite(dist))
+        if len(cand_idx) < 2:
+            continue
+        partner_candidates = {
+            int(i): tree.query_ball_point(reflected[i], radius) for i in cand_idx
+        }
+        found = _mirrored_pairs_on_axis(axis, pos_list, partner_candidates,
+                                        adjacency, edge_id, tol)
+        if found:
+            per_axis.append(found)
 
     total_area = 0.0
     total_sym = 0.0
-    for axis in _find_bisectors(nodes, pos):
-        dist = _axis_distances(axis, pos)
-        num_mirror = 0
-        sym_val = 0.0
-        points: List[Point] = []
-        # Pairs keep the reference's (earlier edge, later edge) orientation,
-        # which matters to the order-sensitive `_mirror` / `_sym_value`.
-        for i, j in _candidate_pairs(edges, dist, tolerance):
-            e1, e2 = edges[i], edges[j]
-            if _mirror(e1, e2, dist, pos, tolerance, distance_tolerance):
-                num_mirror += 1
-                sym_val += _sym_value(e1, e2, minor)
-                points.extend((pos[e1[0]], pos[e1[1]], pos[e2[0]], pos[e2[1]]))
-
-        if num_mirror == 0 or num_mirror < threshold:
+    for found in _merge_duplicate_symmetries(per_axis):
+        sub_edges = {e for key in found for e in key}
+        if len(sub_edges) < threshold:
             continue
-        sub_area = _convex_hull_area(points)
+        sub_sym = sum(w(*m[0]) * w(*m[1]) for _, m in found.values()) / len(found)
+        sub_area = _convex_hull_area([pos_list[v] for e in sub_edges for v in edge_list[e]])
         total_area += sub_area
-        total_sym += (sym_val * sub_area) / num_mirror
+        total_sym += sub_sym * sub_area
 
     return total_sym / max(whole_area, total_area)

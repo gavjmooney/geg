@@ -125,6 +125,27 @@ Paper §3.3 specifies weighted-sum-by-convex-hull-area for KSM and NP, and warns
 - **Decision:** Kept in the library as non-canonical (Gavin). Paper §3.2 excludes GR because it is not applicable to drawings with curves, but the metric is still defined and useful for straight-line drawings.
 - **Implementation:** `gabriel_ratio.py` module docstring states this. Both `gabriel_ratio_edges` and `gabriel_ratio_nodes` ignore edge `path` attrs and operate on node positions only.
 
+### DQ-4 — Purchase symmetry: provisional definition  [OPEN]
+- **Where:** `geg/purchase_symmetry.py`. Implements Purchase (2002) §5 as written: Fig. 3 (algorithm), Fig. 4 (Subgraph_Symmetry), §5.1 (mirror test, assumption 5) and Fig. 8 (P × Q). The `graph_metrics` repo implementation is not followed. It uses an indirect mirror test that accepts non-reflections and depends on edge orientation, counts THRESHOLD in pairs, and has only two node types. Random spring layouts scored 0.5–0.8 under it, against 0.01–0.02 reported in the paper.
+- **Checked against the paper:**
+  - Figure 13 values reproduced: CIRCLE-4, COMPLETE-4, CIRCLE-8 and BINARY-4 = 1.
+  - The fast path equals a naive all-pairs reading of the algorithm (tests).
+- **What (decisions needed):**
+  1. **Tolerance default.** `tolerance` is a fraction of the node bbox diagonal, default 0.001, picked by experiment rather than from the paper. `pixel_tolerance=True` gives the paper's absolute units (3 px). On random spring layouts with defaults: 0.008 (n=20), 0.024 (n=30), 0.09 (n=40, 57 crossings). At 0.003: 0.03 / 0.08 / 0.72. Crossing-dense drawings need the tighter value, because every axis maps one node pair exactly onto each other, and edges at those nodes then mirror whenever their far ends fall within tolerance.
+  2. **THRESHOLD counts edges (as the paper says).** One mirrored pair is therefore enough, and a tidy parent-centred FIBONACCI-4 scores 0.46 where the paper reports 0. The paper's layout isn't recoverable; `threshold=4` (the repo's "two pairs") gives 0. Either reading may be what Purchase's implementation did.
+  3. **Near-duplicate axes double-counted [FIXED, a departure from the paper].** The paper generates one axis per node pair and removes only identical lines. A symmetry that holds only within tolerance (noisy, pixel-rounded or coincidental) is therefore found once per mirrored node pair, and in an unsaturated drawing it counted repeatedly: a 4×2 rectangle plus a distant node scored 0.73 with 0.002-unit corner noise instead of 16/44 = 0.36. Each local symmetry now counts once, keyed by its set of mirrored edge *pairs*. The key isn't the edge set, because a square's two diagonal axes mirror the same edges with different pairings. Merging axes whose pair sets merely overlap was rejected: it chain-merged distinct symmetries in a noisy K6 (1.0 → 0.36). The trade-off is that near-duplicate axes picking up different borderline pairs both still count. Exact drawings are unchanged; random spring layouts fell slightly (e.g. n=40: 0.16 → 0.09).
+  4. **Departures from the paper:**
+     - the collinear guard, kept from the repo code: a straight line through the axis, split at the axis, doesn't count
+     - an edge is never its own mirror
+     - `<=` rather than "less than" for the tolerance test
+     - degenerate drawings return 0.0
+     - T-junctions are not crossings
+     - concurrent crossings are merged into one node
+     - if both endpoint pairings match, the lower-error one is used
+  5. **Curves.** Sample points are typed as bends, so a single symmetric Bézier edge scores 1.0, as a single bent polyline does. Sampling density drives cost.
+- **Cost:** the paper gives O(n^7). Each of the O(n²) axes costs one vectorised reflection plus a KD-tree match. A 50-node spring layout with ~100 crossings takes ~2 s. A 110-node / 200-edge random layout (666 crossings, ~300k axes) is impractical, so use `max_crossings`.
+- **TVCG-impact:** **none.** New metric; it is not in the published dataset.
+
 ---
 
 ## Remaining follow-ups (low priority)
