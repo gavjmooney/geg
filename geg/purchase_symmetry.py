@@ -107,7 +107,7 @@ Edge = Tuple[Hashable, Hashable]
 # {p : nx * p.x + ny * p.y = d}.
 Axis = Tuple[float, float, float]
 
-DEFAULT_TOLERANCE_FRACTION = 0.001   # chosen empirically; see ISSUES.md DQ-4
+DEFAULT_TOLERANCE_FRACTION = 0.001   # chosen empirically (see module docstring)
 PAPER_PIXEL_TOLERANCE = 3.0          # paper §9 examples
 _NOISE_FRACTION = 1e-9               # float-noise scale, x bbox diagonal
 _COLLINEAR_SINE_TOL = 1e-9

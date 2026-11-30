@@ -24,8 +24,8 @@ All notable changes to the `geg` package are recorded here. Format loosely follo
   Crossing nodes created by the internal crosses promotion carry
   `is_crossing=True`; bend nodes keep `curves_promotion`'s `is_segment=True`.
 
-  Design decisions and departures from the paper are recorded in
-  `ISSUES.md` DQ-4. It is not part of `main.py`'s
+  Design decisions and departures from the paper are recorded in the
+  module docstring. It is not part of `main.py`'s
   `compute_metrics` batch. **TVCG-impact: none** (new metric).
 
 ## [0.2.4] — 2026-06-16
