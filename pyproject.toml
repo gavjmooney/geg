@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "geg-metrics"
-version = "0.2.4"
+version = "0.3.0"
 description = "Graph drawing metrics and GEG parser"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -39,8 +39,11 @@ include = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["geg"]
+# Pin core metadata to 2.4: current hatchling emits 2.5, which twine 6.2 rejects.
+core-metadata-version = "2.4"
 
 [tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
 include = [
   "geg/**",
   "README.md",
