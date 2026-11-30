@@ -32,7 +32,7 @@ from .neighbourhood_preservation import neighbourhood_preservation
 from .node_edge_occlusion import node_edge_occlusion
 from .node_resolution import node_resolution
 from .node_uniformity import node_uniformity
-from .purchase_symmetry import purchase_symmetry  # provisional (pending sign-off)
+from .purchase_symmetry import purchase_symmetry
 
 from . import graph_properties
 from .graph_properties import compute_properties
@@ -60,7 +60,7 @@ __all__ = [
     "gabriel_ratio_edges","gabriel_ratio_nodes","kruskal_stress",
     "neighbourhood_preservation","node_edge_occlusion",
     "node_resolution","node_uniformity",
-    "purchase_symmetry",  # provisional
+    "purchase_symmetry",
     # graph properties (topology, layout-independent)
     "graph_properties","compute_properties",
 ]

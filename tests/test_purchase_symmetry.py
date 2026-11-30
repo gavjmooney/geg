@@ -1,4 +1,4 @@
-"""Tests for geg.purchase_symmetry (Purchase 2002, §5). PROVISIONAL metric.
+"""Tests for geg.purchase_symmetry (Purchase 2002, §5).
 
 The implementation follows the paper: reflection-based mirror test within
 TOLERANCE, THRESHOLD counted in mirrored edges, and three node types (real /
@@ -98,7 +98,7 @@ def _polyline_diamond():
 
 
 class TestDegenerate:
-    """Zero-area drawings return 0.0 (provisional; outside the paper's
+    """Zero-area drawings return 0.0 (outside the paper's
     assumptions of a connected graph with at least one edge)."""
 
     def test_empty_graph(self):

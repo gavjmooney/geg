@@ -1,9 +1,5 @@
 """Purchase's symmetry metric (Purchase 2002, §5).
 
-**PROVISIONAL.** This is a new metric for the library and its definition has
-not yet been confirmed by Gavin (see `library_update_brief.md`). Open
-decisions are tracked in `ISSUES.md` DQ-4.
-
 Source
 ------
 H. C. Purchase, "Metrics for Graph Drawing Aesthetics", Journal of Visual
@@ -46,7 +42,7 @@ which counted pairs.
 Where this implementation goes beyond or departs from the paper
 ---------------------------------------------------------------
 - **Tolerance is a fraction of the node bounding-box diagonal** by default
-  (`tolerance=0.001`, *provisional*), so the metric is scale-invariant.
+  (`tolerance=0.001`), so the metric is scale-invariant.
   `pixel_tolerance=True` restores the paper's absolute units (drawing units
   / pixels; default 3). "Within tolerance" is tested as `<=`; the paper
   says "less than".
@@ -80,7 +76,7 @@ Where this implementation goes beyond or departs from the paper
   return 0.0. The paper assumes a connected graph with at least one edge and
   no two nodes at the same coordinates.
 - **Curves:** the paper predates curves. Curve sample points are typed as
-  bends. *Provisional.*
+  bends.
 - MultiGraph / DiGraph inputs are reduced to a simple undirected drawing, and
   self-loops are ignored.
 
@@ -111,7 +107,7 @@ Edge = Tuple[Hashable, Hashable]
 # {p : nx * p.x + ny * p.y = d}.
 Axis = Tuple[float, float, float]
 
-DEFAULT_TOLERANCE_FRACTION = 0.001   # provisional
+DEFAULT_TOLERANCE_FRACTION = 0.001   # chosen empirically; see ISSUES.md DQ-4
 PAPER_PIXEL_TOLERANCE = 3.0          # paper §9 examples
 _NOISE_FRACTION = 1e-9               # float-noise scale, x bbox diagonal
 _COLLINEAR_SINE_TOL = 1e-9
@@ -470,7 +466,7 @@ def purchase_symmetry(
     samples_per_curve: Optional[int] = None,
     flatness_fraction: float = 0.003,
 ) -> float:
-    """Purchase's symmetry metric (Purchase 2002, §5). **Provisional.**
+    """Purchase's symmetry metric (Purchase 2002, §5).
 
     Positional parameters follow the paper's
     `Symmetry_Aesthetic(D(G), THRESHOLD, TOLERANCE, FRACTION)`. See the
@@ -483,7 +479,7 @@ def purchase_symmetry(
             a symmetric subgraph (paper default 2, i.e. one mirrored pair).
         tolerance: How close a reflected node must land to its counterpart.
             By default a fraction of the node bounding-box diagonal (default
-            0.001, provisional). With `pixel_tolerance=True` it is in drawing
+            0.001). With `pixel_tolerance=True` it is in drawing
             units / pixels instead (default 3, the paper's value).
         fraction: Weight in [0, 1] for a mirrored node pair of different
             types (real / bend / crossing). Paper default 1/2.
@@ -524,7 +520,7 @@ def purchase_symmetry(
     pos_list = [pos[n] for n in nodes]
     whole_area = _convex_hull_area(pos_list)
     if whole_area <= 0:
-        return 0.0  # degenerate drawing (provisional)
+        return 0.0  # degenerate drawing
 
     index = {n: i for i, n in enumerate(nodes)}
     types = [_node_type(S.nodes[n]) for n in nodes]
